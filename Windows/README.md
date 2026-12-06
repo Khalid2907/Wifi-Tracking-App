@@ -2,13 +2,14 @@
 
 Windows implementation lives in this directory and is separate from the macOS Swift application at the repository root.
 
-## Current implementation slice
+## Features
 
 - WinUI 3 dashboard shell with live receive/send rates per interface.
 - Passive counters from Windows IP Helper `GetIfTable2` / `MIB_IF_ROW2`.
 - Counter reset and sampling-gap handling using monotonic elapsed time.
 - Hardware Wi-Fi/Ethernet aggregate; virtual and tunnel interfaces remain separately visible.
 - SQLite interface metadata and hourly usage aggregates, written in batches.
+- Subscription periods with allowance tracking, daily usage comparisons, and an estimate of days remaining. [Subscription period guide](../docs/SUBSCRIPTION_PERIODS.md)
 - Month-to-date chart grouped by local calendar day.
 - Native Windows notification-area icon, hide-to-tray, restore, and Explorer-restart recovery.
 - Suspend/resume baseline reset to avoid counting sleep time as an active sampling interval.
@@ -19,7 +20,7 @@ Per-Wi-Fi-profile history/session attribution, BSSID consent flow, interface-sel
 
 ## Build environment
 
-Build on Windows 11 with Visual Studio 2026 (or a supported Visual Studio release with the Windows App SDK 2.7 workload), .NET 10 SDK, Windows SDK, and MSIX packaging tools installed. The current development host is macOS and does not have the .NET SDK; Windows build, test, run, packaging, and native interop validation remain outstanding.
+Build on Windows 11 with Visual Studio 2026 (or a supported Visual Studio release with the Windows App SDK 2.7 workload), .NET 10 SDK, Windows SDK, and MSIX packaging tools installed. GitHub Actions runs the Windows core tests. Desktop launch, packaging, and native interop still need validation on Windows.
 
 ```powershell
 dotnet restore .\NetworkMonitor.sln
@@ -33,4 +34,4 @@ Usage history is stored in the current user's local app data at `%LOCALAPPDATA%\
 
 ## Technical design
 
-Read [the Phase 1 feasibility and architecture report](../../docs/windows/PHASE1-RESEARCH.md) for API semantics, compatibility policy, attribution limitations, privacy requirements, and the phased roadmap.
+Read [the Phase 1 feasibility and architecture report](../docs/windows/PHASE1-RESEARCH.md) for API semantics, compatibility policy, attribution limitations, privacy requirements, and the phased roadmap.
