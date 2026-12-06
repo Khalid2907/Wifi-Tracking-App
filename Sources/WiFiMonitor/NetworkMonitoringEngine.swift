@@ -8,6 +8,9 @@ import WiFiMonitorCore
 
 @MainActor
 final class MonitorModel: ObservableObject {
+    @Published var confirmingPeriod = false
+    @Published private(set) var periods: [SubscriptionPeriod] = []
+    @Published var confirmingReset = false
     @Published private(set) var snapshot = MonitorSnapshot()
     @Published private(set) var availableInterfaces: [String] = []
     @Published private(set) var history: [DailyUsage] = []
@@ -131,7 +134,7 @@ final class MonitorModel: ObservableObject {
     }
 
     private func sample(_ current: [String: InterfaceCounters], monotonicTime: TimeInterval) {
-        guard !isSleeping else { return }
+        guard !isSleeping, monotonicTime > (previousMonotonicTime ?? -1) else { return }
         let now = Date()
         let names = current.keys.sorted()
         if availableInterfaces != names { availableInterfaces = names }
@@ -233,7 +236,7 @@ final class MonitorModel: ObservableObject {
 
     private var lastHistoryRefresh = Date.distantPast
 
-    private var scopeKey: String {
+    var scopeKey: String {
         switch mode {
         case .wifi: return "wifi"
         case .all: return "all"
@@ -253,7 +256,42 @@ final class MonitorModel: ObservableObject {
         refreshHistory()
     }
 
+    func resetUsage() {
+        do { try store.resetUsage() }
+        catch {
+            storageWarning = "Could not reset usage history: " + error.localizedDescription
+            return
+        }
+        pendingDownload = 0
+        pendingUpload = 0
+        pendingNetworkUsage.removeAll()
+        baseDownload = 0
+        baseUpload = 0
+        rateSamples = 0
+        downloadRateTotal = 0
+        uploadRateTotal = 0
+        snapshot.peakDownloadSpeed = 0
+        snapshot.peakUploadSpeed = 0
+        snapshot.averageDownloadSpeed = 0
+        snapshot.averageUploadSpeed = 0
+        resetBaseline()
+        updateToday()
+        refreshHistory()
+        refreshNetworkUsage()
+    }
+
+    func startPeriod() {
+        let counters = NetworkInterfaceManager.shared.counters()
+        sample(counters, monotonicTime: ProcessInfo.processInfo.systemUptime)
+        flush(at: .now)
+        do {
+            try store.startPeriod(scope: scopeKey)
+            periods = store.recentPeriods(scope: scopeKey)
+        } catch { storageWarning = error.localizedDescription }
+    }
+
     func refreshHistory() {
+        periods = store.recentPeriods(scope: scopeKey)
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -410,6 +448,7 @@ final class MonitorModel: ObservableObject {
         }
         pendingDownload = 0
         pendingUpload = 0
+        if !periods.isEmpty { periods = store.recentPeriods(scope: scopeKey) }
         lastFlush = date
         updateToday()
     }

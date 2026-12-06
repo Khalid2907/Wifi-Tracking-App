@@ -44,6 +44,16 @@ import WiFiMonitorCore
         let reopened = UsageStore(directoryURL: directory)
         try expect(reopened.totals(for: dayOne).uploaded == 300, "persisted uploads")
         try expect(reopened.totals(for: dayTwo).downloaded == 400, "persisted downloads")
+        try reopened.startPeriod(scope: "wifi", at: dayTwo)
+        reopened.add(downloaded: 100, uploaded: 12, at: dayTwo, scope: "wifi")
+        try reopened.startPeriod(scope: "wifi", at: dayTwo.addingTimeInterval(60))
+        reopened.add(downloaded: 20, uploaded: 7, at: dayTwo, scope: "wifi")
+        let periods = UsageStore(directoryURL: directory).recentPeriods(scope: "wifi")
+        try expect(periods.map(\.downloaded) == [20, 100], "separate same-day renewals after restart")
+        try expect(periods[0].dailyPace(through: periods[0].start.addingTimeInterval(60)) == nil, "no forecast for partial first day")
+        try expect(periods[0].dailyPace(through: periods[0].start.addingTimeInterval(172800)) == 13.5, "elapsed-day subscription pace")
+        try expect(periods.map(\.uploaded) == [7, 12], "subscription uploads")
+        try expect(reopened.totals(for: dayTwo).downloaded == 520, "calendar history survives renewal")
     }
 
     private static func rateFormattingUsesExpectedDecimalUnits() throws {

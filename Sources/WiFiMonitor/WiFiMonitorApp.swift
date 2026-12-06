@@ -183,6 +183,9 @@ private struct DashboardView: View {
                     .background(.quaternary, in: Capsule())
             }
 
+            SubscriptionDashboard(model: model, scope: model.scopeKey)
+                .id(model.scopeKey)
+
             HStack(spacing: 16) {
                 MetricCard(title: "Download speed", value: ByteFormatter.rate(model.snapshot.downloadBytesPerSecond), symbol: "arrow.down", tint: .blue)
                 MetricCard(title: "Upload speed", value: ByteFormatter.rate(model.snapshot.uploadBytesPerSecond), symbol: "arrow.up", tint: .orange)
@@ -287,6 +290,13 @@ private struct DashboardView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Button("Reset usage…") { model.confirmingReset = true }
+                            .alert("Reset all usage history?", isPresented: $model.confirmingReset) {
+                                Button("Cancel", role: .cancel) {}
+                                Button("Reset usage", role: .destructive) { model.resetUsage() }
+                            } message: {
+                                Text("This permanently clears recorded traffic for every interface and Wi-Fi network. Monitoring continues with your current settings.")
+                            }
                         Button("Export CSV") { exportCSV() }
                         Picker("History range", selection: $model.historyPeriod) {
                             ForEach(HistoryPeriod.allCases) { period in Text(period.rawValue).tag(period) }
@@ -479,5 +489,83 @@ private struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct SubscriptionDashboard: View {
+    @ObservedObject var model: MonitorModel
+    @AppStorage private var allowanceGB: Double
+    let scope: String
+
+    init(model: MonitorModel, scope: String) {
+        self.model = model
+        self.scope = scope
+        _allowanceGB = AppStorage(wrappedValue: 0, "subscriptionAllowanceGB." + scope)
+    }
+
+    var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text("Subscription usage").font(.title2.bold())
+                        Text("Monitoring scope · " + scope).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                        Button("Start new period…") { model.confirmingPeriod = true }
+                            .alert("Start a subscription period now?", isPresented: $model.confirmingPeriod) {
+                                Button("Cancel", role: .cancel) {}
+                                Button("Start period") { model.startPeriod() }
+                            } message: { Text("The current period ends here. Its totals and calendar history stay available.") }
+
+                }
+                if let current = model.periods.first {
+                    Text(ByteFormatter.bytes(current.totalBytes)).font(.largeTitle.bold()).monospacedDigit()
+                    Text("Since " + current.start.formatted(date: .abbreviated, time: .shortened))
+                    HStack {
+                        Text("↓ " + ByteFormatter.bytes(current.downloaded))
+                        Text("↑ " + ByteFormatter.bytes(current.uploaded))
+                    }
+                    if let pace = current.dailyPace(through: .now) {
+                        Text("Average per 24 hours · " + ByteFormatter.bytes(Int64(clamping: UInt64(pace))))
+                        if model.periods.count > 1,
+                           let previous = model.periods[1].dailyPace(through: current.start), previous > 0 {
+                            Text(String(format: "%+.1f%% daily usage vs previous period", (pace / previous - 1) * 100))
+                        }
+                    } else {
+                        Text("Daily average available after 24 hours.").font(.caption)
+                    }
+                    HStack {
+                        Text("Plan allowance (GB)")
+                        TextField("0", value: $allowanceGB, format: .number).frame(width: 85)
+                    }
+                    if allowanceGB.isFinite, allowanceGB > 0 {
+                        let usedGB = Double(current.totalBytes) / 1e9
+                        ProgressView(value: min(1, usedGB / allowanceGB))
+                        Text(String(format: "%.2f GB %@ · %.1f%% used", abs(allowanceGB - usedGB),
+                                    usedGB > allowanceGB ? "over allowance" : "remaining", 100 * usedGB / allowanceGB))
+                        if let pace = current.dailyPace(through: .now), pace > 0, allowanceGB > usedGB {
+                            Text(String(format: "Estimated %.1f days remaining at this pace", (allowanceGB - usedGB) * 1e9 / pace))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    if model.periods.count > 1 {
+                        DisclosureGroup("Recent completed periods") {
+                            ForEach(Array(model.periods.dropFirst())) { period in
+                                HStack {
+                                    Text(period.start.formatted(date: .abbreviated, time: .shortened))
+                                    Spacer()
+                                    Text("↓ " + ByteFormatter.bytes(period.downloaded))
+                                    Text("↑ " + ByteFormatter.bytes(period.uploaded))
+                                    Text(ByteFormatter.bytes(period.totalBytes)).bold()
+                                }.font(.caption)
+                            }
+                        }
+                    }
+                } else {
+                    Text("Start a period when you renew to track usage against your plan allowance.")
+                }
+            }.padding(8)
+        }
     }
 }

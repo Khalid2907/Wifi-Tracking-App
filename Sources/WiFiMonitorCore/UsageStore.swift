@@ -7,6 +7,21 @@ public struct UsageDayRecord: Sendable {
     public let uploaded: Int64
 }
 
+public struct SubscriptionPeriod: Identifiable {
+    public let id: Int64
+    public let start: Date
+    public let downloaded: Int64
+    public let uploaded: Int64
+}
+
+public extension SubscriptionPeriod {
+    var totalBytes: Int64 { downloaded + uploaded }
+    func dailyPace(through end: Date) -> Double? {
+        let days = end.timeIntervalSince(start) / 86_400
+        return days >= 1 ? Double(totalBytes) / days : nil
+    }
+}
+
 public final class UsageStore {
     private var database: OpaquePointer?
     private let lock = NSLock()
@@ -34,6 +49,7 @@ public final class UsageStore {
             try execute("PRAGMA journal_mode=WAL;")
             try execute("CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, scope TEXT NOT NULL, downloaded INTEGER NOT NULL, uploaded INTEGER NOT NULL, PRIMARY KEY(day, scope));")
             try execute("CREATE TABLE IF NOT EXISTS network_usage (network_name TEXT NOT NULL, day TEXT NOT NULL, downloaded INTEGER NOT NULL, uploaded INTEGER NOT NULL, last_seen_utc REAL NOT NULL, PRIMARY KEY(network_name, day));")
+            try execute("CREATE TABLE IF NOT EXISTS periods (id INTEGER PRIMARY KEY, scope TEXT NOT NULL, start REAL NOT NULL, rx INTEGER NOT NULL, tx INTEGER NOT NULL)")
             if !hasScopeColumn() {
                 try execute("ALTER TABLE usage RENAME TO usage_legacy; CREATE TABLE usage (day TEXT NOT NULL, scope TEXT NOT NULL, downloaded INTEGER NOT NULL, uploaded INTEGER NOT NULL, PRIMARY KEY(day, scope)); INSERT INTO usage(day, scope, downloaded, uploaded) SELECT day, 'wifi', downloaded, uploaded FROM usage_legacy; DROP TABLE usage_legacy;")
             }
@@ -45,6 +61,51 @@ public final class UsageStore {
     }
 
     deinit { sqlite3_close(database) }
+
+    public func resetUsage() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            try execute("DELETE FROM usage; DELETE FROM network_usage; DELETE FROM periods; COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    // Store cumulative checkpoints so renewing never rewrites calendar usage.
+    public func startPeriod(scope: String, at date: Date = .now) throws {
+        lock.lock(); defer { lock.unlock() }
+        var statement: OpaquePointer?
+        let sql = "INSERT INTO periods(scope,start,rx,tx) SELECT ?1,?2,COALESCE(SUM(downloaded),0),COALESCE(SUM(uploaded),0) FROM usage WHERE scope=?1"
+        guard let database, sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else { throw StoreError.execute }
+        defer { sqlite3_finalize(statement) }
+        bind(scope, to: 1, in: statement)
+        sqlite3_bind_double(statement, 2, date.timeIntervalSince1970)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw StoreError.execute }
+    }
+
+    public func recentPeriods(scope: String) -> [SubscriptionPeriod] {
+        lock.lock(); defer { lock.unlock() }
+        var statement: OpaquePointer?
+        let sql = """
+            WITH recent AS (SELECT * FROM periods WHERE scope=?1 ORDER BY id DESC LIMIT 5)
+            SELECT id,start,COALESCE(LEAD(rx) OVER (ORDER BY id),(SELECT SUM(downloaded) FROM usage WHERE scope=?1),0)-rx,
+                COALESCE(LEAD(tx) OVER (ORDER BY id),(SELECT SUM(uploaded) FROM usage WHERE scope=?1),0)-tx
+            FROM recent ORDER BY id DESC
+            """
+        guard let database, sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        bind(scope, to: 1, in: statement)
+        var rows: [SubscriptionPeriod] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            rows.append(SubscriptionPeriod(id: sqlite3_column_int64(statement, 0),
+                start: Date(timeIntervalSince1970: sqlite3_column_double(statement, 1)),
+                downloaded: sqlite3_column_int64(statement, 2), uploaded: sqlite3_column_int64(statement, 3)))
+        }
+        return rows
+    }
 
     public func totals(for date: Date = .now, scope: String = "wifi") -> (downloaded: Int64, uploaded: Int64) {
         lock.lock(); defer { lock.unlock() }
