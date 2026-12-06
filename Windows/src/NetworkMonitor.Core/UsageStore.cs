@@ -33,10 +33,51 @@ public sealed class UsageStore
                 PRIMARY KEY (InterfaceId, LocalDay, TimeZoneId, BucketHourUtc),
                 FOREIGN KEY (InterfaceId) REFERENCES Interfaces(InterfaceId)
             );
+            CREATE TABLE IF NOT EXISTS SubscriptionPeriods (
+                Id INTEGER PRIMARY KEY, Started TEXT NOT NULL, DownloadBytes INTEGER NOT NULL DEFAULT 0,
+                UploadBytes INTEGER NOT NULL DEFAULT 0
+            );
             CREATE INDEX IF NOT EXISTS IX_UsageBuckets_Day ON UsageBuckets(LocalDay, InterfaceId);
             INSERT OR IGNORE INTO SchemaMigrations(Version, AppliedUtc) VALUES (1, strftime('%Y-%m-%dT%H:%M:%fZ','now'));
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    public async Task StartPeriodAsync()
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        using var command = connection.CreateCommand();
+        command.CommandText = "INSERT INTO SubscriptionPeriods(Started) VALUES ($start)";
+        command.Parameters.AddWithValue("$start", DateTimeOffset.UtcNow.ToString("O"));
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task<List<PeriodUsage>> RecentPeriodsAsync()
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Started, DownloadBytes, UploadBytes FROM SubscriptionPeriods ORDER BY Id DESC LIMIT 5";
+        using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<PeriodUsage>();
+        while (await reader.ReadAsync())
+        {
+            var start = DateTimeOffset.Parse(reader.GetString(0)).ToLocalTime();
+            var down = (ulong)reader.GetInt64(1);
+            var up = (ulong)reader.GetInt64(2);
+            rows.Add(new PeriodUsage(start, down, up));
+        }
+        return rows;
+    }
+
+    public async Task ResetUsageAsync()
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "BEGIN; DELETE FROM UsageBuckets; DELETE FROM SubscriptionPeriods; COMMIT";
+        await command.ExecuteNonQueryAsync();
     }
 
     public async Task RecordBatchAsync(IReadOnlyList<(InterfaceSnapshot Snapshot, UsageDelta? Delta)> records, CancellationToken cancellationToken = default)
@@ -68,6 +109,15 @@ public sealed class UsageStore
 
             if (delta is not null)
             {
+                if (snapshot.IsHardware && snapshot.Kind == InterfaceKind.WiFi)
+                {
+                    using var period = connection.CreateCommand();
+                    period.Transaction = (SqliteTransaction)transaction;
+                    period.CommandText = "UPDATE SubscriptionPeriods SET DownloadBytes=DownloadBytes+$rx, UploadBytes=UploadBytes+$tx WHERE Id=(SELECT MAX(Id) FROM SubscriptionPeriods)";
+                    period.Parameters.AddWithValue("$rx", checked((long)delta.DownloadBytes));
+                    period.Parameters.AddWithValue("$tx", checked((long)delta.UploadBytes));
+                    await period.ExecuteNonQueryAsync(cancellationToken);
+                }
                 var localEnd = TimeZoneInfo.ConvertTime(delta.EndUtc, TimeZoneInfo.Local);
                 var localStart = TimeZoneInfo.ConvertTime(delta.StartUtc, TimeZoneInfo.Local);
                 var quality = delta.Quality;
@@ -140,5 +190,15 @@ public sealed class UsageStore
                 result[id] = (reader.GetInt64(1), reader.GetInt64(2));
         }
         return result;
+    }
+}
+
+public sealed record PeriodUsage(DateTimeOffset Start, ulong Download, ulong Upload)
+{
+    public ulong Total => Download + Upload;
+    public double? DailyPace(DateTimeOffset end)
+    {
+        var days = (end - Start).TotalDays;
+        return days >= 1 ? Total / days : null;
     }
 }

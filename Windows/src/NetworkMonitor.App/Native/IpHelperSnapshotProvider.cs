@@ -8,7 +8,7 @@ namespace NetworkMonitor.App.Native;
 internal sealed class IpHelperSnapshotProvider
 {
     private const int InterfaceStringLength = 257;
-    private const int PhysicalAddressLength = 32;
+    private const int MaximumPhysicalAddressLength = 32;
 
     public IReadOnlyList<InterfaceSnapshot> Capture()
     {
@@ -79,8 +79,8 @@ internal sealed class IpHelperSnapshotProvider
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = InterfaceStringLength)] public string Alias;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = InterfaceStringLength)] public string Description;
         public uint PhysicalAddressLength;
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = PhysicalAddressLength, ArraySubType = UnmanagedType.U1)] public byte[] PhysicalAddress;
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = PhysicalAddressLength, ArraySubType = UnmanagedType.U1)] public byte[] PermanentPhysicalAddress;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = MaximumPhysicalAddressLength, ArraySubType = UnmanagedType.U1)] public byte[] PhysicalAddress;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = MaximumPhysicalAddressLength, ArraySubType = UnmanagedType.U1)] public byte[] PermanentPhysicalAddress;
         public uint Mtu;
         public uint Type;
         public int TunnelType;

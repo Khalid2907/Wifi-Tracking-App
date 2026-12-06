@@ -13,6 +13,7 @@ internal sealed class NetworkMonitorService : IAsyncDisposable
     private readonly Dictionary<Guid, PendingUsage> _pending = [];
     private readonly Dictionary<Guid, InterfaceSnapshot> _lastSnapshots = [];
     private readonly object _calculatorGate = new();
+    private readonly SemaphoreSlim _sampleGate = new(1);
     private Task? _worker;
     private volatile bool _suspended;
     private readonly object _wifiGate = new();
@@ -48,26 +49,10 @@ internal sealed class NetworkMonitorService : IAsyncDisposable
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
                 continue;
             }
+            await _sampleGate.WaitAsync();
             try
             {
-                var snapshots = _provider.Capture();
-                IReadOnlyList<(InterfaceRate Rate, UsageDelta? Delta)> rates;
-                lock (_calculatorGate)
-                {
-                    if (_suspended) continue;
-                    rates = _calculator.Observe(snapshots);
-                }
-                foreach (var snapshot in snapshots) _lastSnapshots[snapshot.Id] = snapshot;
-                foreach (var (rate, delta) in rates)
-                {
-                    if (delta is null) continue;
-                    if (!_pending.TryGetValue(rate.InterfaceId, out var pending))
-                        _pending[rate.InterfaceId] = pending = new PendingUsage(delta.StartUtc, delta.EndUtc, 0, 0, delta.Quality);
-                    pending.EndUtc = delta.EndUtc;
-                    pending.DownloadBytes = checked(pending.DownloadBytes + delta.DownloadBytes);
-                    pending.UploadBytes = checked(pending.UploadBytes + delta.UploadBytes);
-                    pending.Quality = (InterfaceQuality)Math.Max((int)pending.Quality, (int)delta.Quality);
-                }
+                var rates = CaptureUsage();
                 var now = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (System.Diagnostics.Stopwatch.GetElapsedTime(lastFlush, now) >= TimeSpan.FromSeconds(30))
                 {
@@ -83,10 +68,63 @@ internal sealed class NetworkMonitorService : IAsyncDisposable
                 Updated?.Invoke(CreateUpdate([], ex.Message));
             }
 
+            finally { _sampleGate.Release(); }
+
             try { await timer.WaitForNextTickAsync(cancellationToken); }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
         }
-        await FlushAsync(CancellationToken.None);
+        await _sampleGate.WaitAsync();
+        try { await FlushAsync(CancellationToken.None); }
+        finally { _sampleGate.Release(); }
+    }
+
+    private IReadOnlyList<(InterfaceRate Rate, UsageDelta? Delta)> CaptureUsage()
+    {
+        var snapshots = _provider.Capture();
+        IReadOnlyList<(InterfaceRate Rate, UsageDelta? Delta)> rates;
+        lock (_calculatorGate)
+        {
+            if (_suspended) return [];
+            rates = _calculator.Observe(snapshots);
+        }
+        foreach (var snapshot in snapshots) _lastSnapshots[snapshot.Id] = snapshot;
+        foreach (var (rate, delta) in rates)
+        {
+            if (delta is null) continue;
+            if (!_pending.TryGetValue(rate.InterfaceId, out var pending))
+                _pending[rate.InterfaceId] = pending = new PendingUsage(delta.StartUtc, delta.EndUtc, 0, 0, delta.Quality);
+            pending.EndUtc = delta.EndUtc;
+            pending.DownloadBytes = checked(pending.DownloadBytes + delta.DownloadBytes);
+            pending.UploadBytes = checked(pending.UploadBytes + delta.UploadBytes);
+            pending.Quality = (InterfaceQuality)Math.Max((int)pending.Quality, (int)delta.Quality);
+        }
+        return rates;
+    }
+
+    public Task<List<PeriodUsage>> RecentPeriodsAsync() => _store.RecentPeriodsAsync();
+
+    public async Task StartPeriodAsync()
+    {
+        await _sampleGate.WaitAsync();
+        try
+        {
+            CaptureUsage();
+            await FlushAsync(CancellationToken.None);
+            await _store.StartPeriodAsync();
+        }
+        finally { _sampleGate.Release(); }
+    }
+
+    public async Task ResetUsageAsync()
+    {
+        await _sampleGate.WaitAsync();
+        try
+        {
+            await _store.ResetUsageAsync();
+            _pending.Clear();
+            lock (_calculatorGate) _calculator.Reset();
+        }
+        finally { _sampleGate.Release(); }
     }
 
     private void OnWifiChanged(WifiConnectionState? state)

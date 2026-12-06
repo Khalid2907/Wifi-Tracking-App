@@ -17,21 +17,33 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                 <Ellipse x:Name="StatusDot" Width="9" Height="9" Fill="#3BA776" />
                 <TextBlock x:Name="StatusText" Text="Monitoring" VerticalAlignment="Center" />
+                <Button Content="Reset usage…" Click="ResetUsage_Click" />
                 <Button Content="Hide to tray" Click="HideToTray_Click" />
             </StackPanel>
         </Grid>
         <ScrollViewer Grid.Row="1">
             <StackPanel Padding="28,4,28,28" Spacing="22">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Wi-Fi subscription periods" FontSize="17" FontWeight="SemiBold" />
+                    <Button Content="Start new period…" Click="StartPeriod_Click" />
+                    <TextBlock x:Name="PeriodTotal" FontSize="30" FontWeight="SemiBold" />
+                    <TextBlock x:Name="PeriodPace" TextWrapping="Wrap" />
+                    <NumberBox x:Name="Allowance" Header="Plan allowance (GB)" Minimum="0" Maximum="1000000000"
+                               HorizontalAlignment="Left" Width="180" ValueChanged="AllowanceChanged" />
+                    <ProgressBar x:Name="QuotaBar" Maximum="100" />
+                    <TextBlock x:Name="QuotaText" />
+                    <TextBlock x:Name="PeriodSummary" TextWrapping="Wrap" />
+                </StackPanel>
                 <Grid ColumnSpacing="14">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
                     <Border Padding="18" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                        <StackPanel Spacing="6"><TextBlock Text="DOWNLOAD" FontSize="11" CharacterSpacing="1.2" Opacity="0.6" /><TextBlock x:Name="DownloadSpeed" Text="—" FontSize="24" FontWeight="SemiBold" /><TextBlock x:Name="TodayDownload" Text="Today: —" Opacity="0.65" /></StackPanel>
+                        <StackPanel Spacing="6"><TextBlock Text="DOWNLOAD" FontSize="11" CharacterSpacing="12" Opacity="0.6" /><TextBlock x:Name="DownloadSpeed" Text="—" FontSize="24" FontWeight="SemiBold" /><TextBlock x:Name="TodayDownload" Text="Today: —" Opacity="0.65" /></StackPanel>
                     </Border>
                     <Border Grid.Column="1" Padding="18" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                        <StackPanel Spacing="6"><TextBlock Text="UPLOAD" FontSize="11" CharacterSpacing="1.2" Opacity="0.6" /><TextBlock x:Name="UploadSpeed" Text="—" FontSize="24" FontWeight="SemiBold" /><TextBlock x:Name="TodayUpload" Text="Today: —" Opacity="0.65" /></StackPanel>
+                        <StackPanel Spacing="6"><TextBlock Text="UPLOAD" FontSize="11" CharacterSpacing="12" Opacity="0.6" /><TextBlock x:Name="UploadSpeed" Text="—" FontSize="24" FontWeight="SemiBold" /><TextBlock x:Name="TodayUpload" Text="Today: —" Opacity="0.65" /></StackPanel>
                     </Border>
                     <Border Grid.Column="2" Padding="18" CornerRadius="12" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                        <StackPanel Spacing="6"><TextBlock Text="TOTAL TODAY" FontSize="11" CharacterSpacing="1.2" Opacity="0.6" /><TextBlock x:Name="TodayTotal" Text="—" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="Interface counter deltas" Opacity="0.65" /></StackPanel>
+                        <StackPanel Spacing="6"><TextBlock Text="TOTAL TODAY" FontSize="11" CharacterSpacing="12" Opacity="0.6" /><TextBlock x:Name="TodayTotal" Text="—" FontSize="24" FontWeight="SemiBold" /><TextBlock Text="Interface counter deltas" Opacity="0.65" /></StackPanel>
                     </Border>
                 </Grid>
 

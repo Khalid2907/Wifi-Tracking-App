@@ -17,9 +17,10 @@ public partial class App : Application
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         Monitor = new NetworkMonitorService(Path.Combine(local, "NetworkMonitor"));
-        _window = new MainWindow();
+        var dashboard = new MainWindow();
+        _window = dashboard;
         _window.Activate();
-        try { await Monitor.StartAsync(); }
+        try { await Monitor.StartAsync(); await dashboard.RefreshHistoryAsync(); }
         catch (Exception ex) { Monitor.ReportError($"The local usage database could not be opened: {ex.Message}"); }
     }
 }
