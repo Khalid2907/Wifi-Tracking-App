@@ -36,6 +36,8 @@ For ARM64, use `-p:Platform=ARM64`. Windows usage data is stored per user under 
 
 ## Documentation
 
+[Track a subscription from renewal](docs/SUBSCRIPTION_PERIODS.md) for period totals, allowance estimates, and how to start your next period.
+
 - [macOS technical research](docs/macos/PHASE1-RESEARCH.md)
 - [macOS publishing checklist](docs/macos/PUBLISHING_CHECKLIST.md)
 - [macOS benchmark notes](docs/macos/BENCHMARK.md)
